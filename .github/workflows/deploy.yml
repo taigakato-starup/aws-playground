@@ -1,0 +1,95 @@
+# 手動実行で指定した例（1-16）を指定環境に CDK デプロイする
+name: Deploy Example (CDK)
+
+on:
+  workflow_dispatch:
+    inputs:
+      example:
+        description: 'Example number (1-16)'
+        required: true
+        default: '1'
+        type: choice
+        options:
+          - '1'
+          - '2'
+          - '3'
+          - '4'
+          - '5'
+          - '6'
+          - '7'
+          - '8'
+          - '9'
+          - '10'
+          - '11'
+          - '12'
+          - '13'
+          - '14'
+          - '15'
+          - '16'
+      environment:
+        description: 'Environment'
+        required: true
+        default: 'dev'
+        type: choice
+        options:
+          - 'dev'
+          - 'staging'
+          - 'prod'
+
+env:
+  NODE_VERSION: '20'
+
+jobs:
+  deploy:
+    name: Deploy example ${{ inputs.example }} (${{ inputs.environment }})
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: infra/cdk/package-lock.json
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION || 'ap-northeast-1' }}
+        # OIDC を使う場合は上をコメントアウトし、下を有効にする
+      # - name: Configure AWS credentials (OIDC)
+      #   uses: aws-actions/configure-aws-credentials@v4
+      #   with:
+      #     role-to-assume: ${{ secrets.AWS_ROLE_ARN_TO_ASSUME }}
+      #     aws-region: ${{ secrets.AWS_REGION || 'ap-northeast-1' }}
+
+      - name: Install CDK dependencies
+        run: |
+          cd infra/cdk
+          npm ci 2>/dev/null || npm install
+
+      - name: CDK Bootstrap (if needed)
+        run: |
+          cd infra/cdk
+          npx cdk bootstrap aws://${{ env.CDK_DEFAULT_ACCOUNT }}/${{ env.CDK_DEFAULT_REGION }} 2>/dev/null || true
+        env:
+          CDK_DEFAULT_ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
+          CDK_DEFAULT_REGION: ${{ secrets.AWS_REGION || 'ap-northeast-1' }}
+
+      - name: CDK Deploy
+        run: |
+          cd infra/cdk
+          npx cdk deploy --all \
+            --require-approval never \
+            -c example=${{ inputs.example }} \
+            -c environment=${{ inputs.environment }}
+        env:
+          CDK_DEFAULT_ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
+          CDK_DEFAULT_REGION: ${{ secrets.AWS_REGION || 'ap-northeast-1' }}
